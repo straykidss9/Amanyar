@@ -1,0 +1,1 @@
+Run prepare_ocr_models.ps1 from the project root to download fas.traineddata and eng.traineddata.
