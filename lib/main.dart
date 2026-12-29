@@ -177,7 +177,8 @@ class _AmanYarShellState extends State<AmanYarShell> {
       final loaded = decoded
           .whereType<Map<String, dynamic>>()
           .map(ScanRecord.fromJson)
-          .toList();
+          .toList()
+        ..sort((a, b) => b.date.compareTo(a.date));
       if (mounted) setState(() {
         history
           ..clear()
@@ -197,7 +198,10 @@ class _AmanYarShellState extends State<AmanYarShell> {
   }
 
   void addRecord(ScanRecord record) {
-    setState(() => history.insert(0, record));
+    setState(() {
+      history.insert(0, record);
+      if (history.length > 300) history.removeLast();
+    });
     _saveHistory();
   }
 
@@ -256,9 +260,9 @@ class _AmanYarShellState extends State<AmanYarShell> {
                           onInfo: () => showAboutDialog(
                             context: context,
                             applicationName: 'امن‌یار',
-                            applicationVersion: '1.0',
+                            applicationVersion: '1.1.0',
                             applicationLegalese:
-                                'ابزار آموزشی و کمکی برای شناسایی نشانه‌های خطر در پیام‌ها و لینک‌ها.',
+                                'دستیار آموزشی برای بررسی اولیه نشانه‌های فیشینگ در پیام، لینک، تصویر و QR. نتیجه‌ها قطعی نیستند و استعلام زنده دامنه انجام نمی‌شود.',
                           ),
                         ),
                         Expanded(
@@ -362,22 +366,37 @@ class _SmartScanPageState extends State<SmartScanPage> {
         return;
       }
       final result = analyzeMessage(text);
+      final detectedUrls = extractUrls(text);
+      final scanReasons = List<String>.from(result.reasons);
+      if (detectedUrls.isEmpty) {
+        scanReasons.add('در متن استخراج‌شده لینکی پیدا نشد؛ تحلیل بر اساس محتوای نوشتاری انجام شد.');
+      } else {
+        scanReasons.add('${detectedUrls.length} نشانی اینترنتی از تصویر استخراج شد و پرریسک‌ترین مورد در امتیاز پیام لحاظ شد.');
+      }
+      final combinedResult = AnalysisResult(
+        score: result.score,
+        level: result.level,
+        reasons: scanReasons,
+        advice: result.advice,
+      );
       setState(() {
         _extracted = text;
-        _result = result;
-        _status = 'متن استخراج و تحلیل شد.';
+        _result = combinedResult;
+        _status = detectedUrls.isEmpty
+            ? 'متن استخراج و تحلیل شد؛ لینکی در تصویر پیدا نشد.'
+            : 'متن استخراج و تحلیل شد؛ ${detectedUrls.length} لینک شناسایی شد.';
         _busy = false;
       });
       widget.onSave(ScanRecord(
         title: text.length > 90 ? '${text.substring(0, 90)}…' : text,
         type: source == ImageSource.camera ? 'اسکن دوربین' : 'اسکرین‌شات',
-        score: result.score, level: result.level, date: DateTime.now(),
-        reasons: result.reasons,
+        score: combinedResult.score, level: combinedResult.level, date: DateTime.now(),
+        reasons: combinedResult.reasons,
       ));
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _status = 'خواندن تصویر انجام نشد. اتصال اینترنت مرورگر را بررسی کنید و تصویر واضح‌تری انتخاب کنید. اگر خطا ادامه داشت، متن خطا را برای پشتیبانی ثبت کنید.';
+        _status = 'خواندن تصویر انجام نشد. مجوز دسترسی به تصویر/دوربین و واضح بودن عکس را بررسی کنید. اگر مشکل ادامه داشت، برنامه را ببندید و دوباره باز کنید.';
         _busy = false;
       });
     }
@@ -438,11 +457,21 @@ class _SmartScanPageState extends State<SmartScanPage> {
                           .firstWhere((v) => v.isNotEmpty, orElse: () => '');
                       if (value.isEmpty || !mounted || _qrHandled) return;
                       _qrHandled = true;
-                      final result = analyzeLink(value);
+                      final qrLink = extractUrls(value);
+                      final qrLooksLikeUrl = qrLink.isNotEmpty ||
+                          RegExp(
+                            r'^(?:www\.)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/:?#]|$)',
+                            caseSensitive: false,
+                          ).hasMatch(value.trim());
+                      final result = qrLooksLikeUrl
+                          ? analyzeLink(value)
+                          : analyzeMessage(value);
                       setState(() {
                         _extracted = value;
                         _result = result;
-                        _status = 'کد QR خوانده شد و لینک آن تحلیل شد.';
+                        _status = qrLooksLikeUrl
+                            ? 'کد QR خوانده شد؛ نشانی آن به‌صورت محلی تحلیل شد.'
+                            : 'محتوای متنی QR خوانده و از نظر نشانه‌های فیشینگ بررسی شد.';
                       });
                       widget.onSave(ScanRecord(
                         title: value, type: 'QR Code', score: result.score,
@@ -819,10 +848,16 @@ class DashboardPage extends StatelessWidget {
                   color: const Color(0xFFE15D69),
                 ),
                 _StatCard(
-                  label: 'بررسی پیامک',
-                  value: '${history.where((e) => e.type == 'پیامک').length}',
-                  icon: Icons.sms_outlined,
-                  color: const Color(0xFF14A995),
+                  label: 'نیازمند تأیید',
+                  value: '${history.where((e) => e.level == 'نیازمند تأیید').length}',
+                  icon: Icons.help_outline_rounded,
+                  color: const Color(0xFFE49A32),
+                ),
+                _StatCard(
+                  label: 'کم‌خطر',
+                  value: '${history.where((e) => e.level == 'کم‌خطر').length}',
+                  icon: Icons.verified_user_outlined,
+                  color: const Color(0xFF1C9B78),
                 ),
               ];
               return GridView.count(
@@ -835,6 +870,11 @@ class DashboardPage extends StatelessWidget {
                 children: cards,
               );
             },
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'اسکن تصویر و QR: ${history.where((e) => e.type == 'اسکرین‌شات' || e.type == 'اسکن دوربین' || e.type == 'QR Code').length}',
+            style: const TextStyle(color: muted, fontSize: 11),
           ),
           const SizedBox(height: 25),
           Row(
@@ -1600,7 +1640,17 @@ class _ResultPanel extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 12),
+          const Text(
+            'بازه‌ها: ۰ تا ۱۹ کم‌خطر  •  ۲۰ تا ۵۹ نیازمند تأیید  •  ۶۰ تا ۱۰۰ مشکوک',
+            style: TextStyle(color: inkSoft, fontSize: 10, height: 1.6),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'روش بررسی: قواعد محلی و الگوهای متنی آزمایشی؛ این امتیاز احتمال آماری کالیبره‌شده نیست.',
+            style: TextStyle(color: muted, fontSize: 10, height: 1.6),
+          ),
+          const SizedBox(height: 16),
           const Divider(color: Color(0xFF2A3A53)),
           const SizedBox(height: 10),
           const Text(
@@ -1667,6 +1717,19 @@ bool _containsAny(String text, List<String> terms) =>
 
 // Local baseline: combines transparent indicators with a small Naive Bayes
 // prototype. Scores are heuristic risk indicators, not calibrated probabilities.
+List<String> extractUrls(String text) {
+  final matches = RegExp(
+    r'(https?://[^\s<>()]+|www\.[^\s<>()]+)',
+    caseSensitive: false,
+  ).allMatches(text);
+  return matches.map((match) {
+    return (match.group(0) ?? '').replaceFirst(
+      RegExp(r'[.,!?;:،؛)\]}]+$'),
+      '',
+    );
+  }).where((value) => value.isNotEmpty).toList();
+}
+
 AnalysisResult analyzeMessage(String text) {
   final t = _normalizePersianText(text);
   if (t.isEmpty) {
@@ -1690,6 +1753,7 @@ AnalysisResult analyzeMessage(String text) {
   final urgency = _containsAny(t, [
     'فوری', 'فوراً', 'همین الان', 'همین لحظه', 'مهلت محدود',
     'مسدود می شود', 'مسدود خواهد شد', 'قطع خواهد شد', 'آخرین فرصت',
+    'در اسرع وقت', 'تا چند دقیقه دیگر', 'عدم اقدام',
   ]);
   final reward = _containsAny(t, [
     'برنده', 'جایزه', 'هدیه رایگان', 'قرعه کشی', 'سود رایگان',
@@ -1697,11 +1761,11 @@ AnalysisResult analyzeMessage(String text) {
   ]);
   final credentialRequest = _containsAny(t, [
     'رمز', 'کد تایید', 'کد تأیید', 'کد یکبار مصرف', 'کد یک بار مصرف',
-    'رمز پویا', 'رمز یکبار مصرف', 'otp', 'cvv2',
+    'رمز پویا', 'رمز یکبار مصرف', 'رمز دوم', 'کد ورود', 'کد امنیتی', 'otp', 'cvv2',
   ]);
   final sensitiveData = _containsAny(t, [
     'اطلاعات بانکی', 'شماره کارت', 'کارت بانکی', 'حساب بانکی',
-    'رمز عبور', 'اطلاعات هویتی', 'کد ملی',
+    'رمز عبور', 'اطلاعات هویتی', 'کد ملی', 'شماره شبا', 'تاریخ انقضا',
   ]);
   final payment = _containsAny(t, [
     'پرداخت', 'واریز', 'جریمه', 'هزینه ارسال', 'تراکنش ناموفق',
@@ -1710,16 +1774,9 @@ AnalysisResult analyzeMessage(String text) {
   final action = _containsAny(t, [
     'کلیک کنید', 'وارد شوید', 'روی لینک', 'لینک زیر', 'ثبت اطلاعات',
     'همین حالا وارد', 'برای دریافت', 'جهت فعال سازی', 'جهت فعال‌سازی',
+    'مشاهده ابلاغیه', 'تکمیل احراز هویت', 'ورود به پنل',
   ]);
-  final extractedLinks = RegExp(
-    r'(https?://[^\s<>()]+|www\.[^\s<>()]+)',
-    caseSensitive: false,
-  ).allMatches(text).map((match) {
-    return (match.group(0) ?? '').replaceFirst(
-      RegExp(r'[.,!?;:،؛)\]}]+$'),
-      '',
-    );
-  }).where((link) => link.isNotEmpty).toList();
+  final extractedLinks = extractUrls(text);
   final linkPresent = extractedLinks.isNotEmpty;
   final impersonation = _containsAny(t, [
     'بانک مرکزی', 'پلیس فتا', 'سامانه ثنا', 'قوه قضاییه',
@@ -1829,6 +1886,18 @@ double _naiveBayesScamProbability(String text) {
     'حساب بانکی شما در خطر است رمز و cvv2 را وارد کنید',
     'برای رفع مسدودی حساب اطلاعات کارت بانکی را ثبت کنید',
     'هدیه ویژه شما آماده است با پرداخت هزینه آن را دریافت کنید',
+    'برای جلوگیری از مسدودی حساب بانکی رمز پویا را در لینک زیر وارد کنید',
+    'کاربر گرامی بسته شما توقیف شده برای آزادسازی هزینه پرداخت کنید',
+    'ابلاغ قضایی شما صادر شد برای مشاهده فوری وارد سامانه شوید',
+    'برنده خوش شانس ما شده اید شماره کارت و کد امنیتی را ارسال کنید',
+    'یارانه شما قطع می شود برای ثبت اطلاعات هویتی کلیک کنید',
+    'حساب کاربری شما غیرفعال شده برای فعال سازی مجدد رمز عبور را وارد کنید',
+    'تراکنش مشکوک شناسایی شد جهت لغو تراکنش کد یکبار مصرف را ارسال کنید',
+    'فرصت دریافت وام فوری با سود کم فقط با ثبت اطلاعات بانکی',
+    'هزینه شکایت ثبت شده را پرداخت کنید وگرنه پرونده مسدود می شود',
+    'برای دریافت بسته پستی آدرس و شماره کارت خود را ثبت کنید',
+    'پشتیبانی بانک هستیم رمز دوم و cvv2 را اعلام کنید',
+    'حساب شما در آستانه مسدودی است همین حالا روی لینک کلیک کنید',
   ];
   const safeExamples = [
     'جلسه کلاس فردا ساعت ده در سالن برگزار می شود',
@@ -1843,6 +1912,18 @@ double _naiveBayesScamProbability(String text) {
     'فردا کلاس به دلیل تعطیلی برگزار نخواهد شد',
     'درخواست شما ثبت شد کارشناسان در ساعات اداری پاسخ می دهند',
     'برای تغییر گذرواژه از تنظیمات رسمی حساب خود استفاده کنید',
+    'کلاس آزمایشگاه روز سه شنبه در ساختمان شماره دو برگزار می شود',
+    'فاکتور خرید شما در حساب کاربری قابل دریافت است',
+    'برای پیگیری درخواست خود با شماره رسمی درج شده در سایت تماس بگیرید',
+    'سامانه آموزشی برنامه هفتگی نیمسال جدید را منتشر کرد',
+    'یادآوری: جلسه مشاوره شما فردا ساعت پانزده است',
+    'گزارش حضور و غیاب این ماه آماده مشاهده است',
+    'لطفا نسخه نهایی فایل را تا ساعت دوازده در سامانه درس بارگذاری کنید',
+    'پرداخت شهریه شما با موفقیت در درگاه دانشگاه ثبت شد',
+    'کد رهگیری مرسوله شما در رسید خرید درج شده است',
+    'برای مشاهده اطلاعیه ها به وب سایت رسمی دانشگاه مراجعه کنید',
+    'درخواست پشتیبانی شما دریافت شد و در صف بررسی قرار گرفت',
+    'نتیجه آزمون در پنل دانشجویی منتشر خواهد شد',
   ];
 
   final scamCounts = <String, int>{};
@@ -1966,6 +2047,14 @@ AnalysisResult analyzeLink(String input) {
       'وجود بخش بسیار طولانی در نام دامنه.');
   flag(host.split('.').length > 4, 10,
       'وجود تعداد زیادی زیردامنه در آدرس.');
+  flag(RegExp(r'^[0-9.]+$').hasMatch(host) && !RegExp(r'^\d{1,3}(\.\d{1,3}){3}$').hasMatch(host),
+      18, 'ساختار میزبان عددی و غیرمعمول است.');
+  flag(host.split('.').firstWhere((part) => part.isNotEmpty, orElse: () => '').split('-').length >= 4,
+      8, 'وجود چندین خط تیره در بخش اصلی نام میزبان؛ نشانه‌ای برای بررسی بیشتر است.');
+  flag(RegExp(r'\.(apk|exe|msi|bat|cmd|js|scr|dmg)(\?|$)', caseSensitive: false).hasMatch('${uri.path}?${uri.query}'),
+      14, 'آدرس به فایل اجرایی یا اسکریپتی اشاره می‌کند؛ پیش از دریافت یا اجرا، منبع را مستقل بررسی کنید.');
+  flag(RegExp(r'(^|[?&])(redirect|redirect_url|return|return_url|next|url)=', caseSensitive: false).hasMatch(uri.query),
+      8, 'پارامتر هدایت به نشانی دیگر در لینک وجود دارد؛ مقصد نهایی ممکن است با آدرس فعلی متفاوت باشد.');
 
   // واژه‌های مربوط به ورود/تأیید فقط با توجه به محل حضورشان بررسی می‌شوند.
   // واژه‌هایی مانند bank یا login به‌تنهایی نشانه کلاهبرداری نیستند.
@@ -2386,18 +2475,24 @@ class _HistoryTile extends StatelessWidget {
         : record.level == 'نیازمند تأیید'
             ? const Color(0xFFE49A32)
             : const Color(0xFF1C9B78);
+    final dateText =
+        '${record.date.year}/${record.date.month.toString().padLeft(2, '0')}/${record.date.day.toString().padLeft(2, '0')}';
+    final timeText =
+        '${record.date.hour.toString().padLeft(2, '0')}:${record.date.minute.toString().padLeft(2, '0')}';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
         color: const Color(0xFF172338),
         borderRadius: BorderRadius.circular(17),
         border: Border.all(color: const Color(0xFF2A3A53)),
       ),
-      child: Row(
-        children: [
-          Container(
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          leading: Container(
             width: 43,
             height: 43,
             decoration: BoxDecoration(
@@ -2405,38 +2500,46 @@ class _HistoryTile extends StatelessWidget {
               borderRadius: BorderRadius.circular(13),
             ),
             child: Icon(
-              record.type == 'لینک'
+              record.type == 'لینک' || record.type == 'QR Code'
                   ? Icons.link_rounded
-                  : Icons.sms_rounded,
+                  : record.type == 'اسکرین‌شات' || record.type == 'اسکن دوربین'
+                      ? Icons.document_scanner_outlined
+                      : Icons.sms_rounded,
               color: color,
             ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
+          title: Text(
+            record.type,
+            style: const TextStyle(
+              color: ink,
+              fontWeight: FontWeight.w900,
+              fontSize: 12,
+            ),
+          ),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 4),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  record.type,
-                  style: const TextStyle(
-                    color: ink,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 12,
-                  ),
-                ),
-                const SizedBox(height: 4),
                 Text(
                   record.title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: muted, fontSize: 10),
                 ),
+                const SizedBox(height: 5),
+                Text(
+                  '$dateText • $timeText • ${record.reasons.length} نشانه',
+                  style: const TextStyle(
+                    color: Color(0xFF8293AD),
+                    fontSize: 9,
+                  ),
+                ),
               ],
             ),
           ),
-          const SizedBox(width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
+          trailing: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
                 '${record.score}/100',
@@ -2447,11 +2550,49 @@ class _HistoryTile extends StatelessWidget {
               ),
               Text(
                 record.level,
-                style: TextStyle(color: color, fontSize: 10),
+                style: TextStyle(color: color, fontSize: 9),
               ),
+              const Icon(Icons.expand_more, color: muted, size: 17),
             ],
           ),
-        ],
+          children: [
+            const Divider(color: Color(0xFF2A3A53), height: 12),
+            const Align(
+              alignment: Alignment.centerRight,
+              child: Text(
+                'دلایل ثبت‌شده در زمان بررسی',
+                style: TextStyle(
+                  color: ink,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(height: 9),
+            ...record.reasons.map(
+              (reason) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.circle, size: 6, color: color),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        reason,
+                        style: const TextStyle(
+                          color: inkSoft,
+                          fontSize: 10,
+                          height: 1.7,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

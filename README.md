@@ -1,27 +1,52 @@
-# madarino_ai
+# امن‌یار | AmanYar
 
-A new Flutter project.
+دستیار امنیت دیجیتال فارسی برای بررسی اولیه نشانه‌های فیشینگ در پیامک، لینک، تصویر و QR.
 
-## Getting Started
+## امکانات
+- تحلیل پیامک با قواعد قابل توضیح و یک طبقه‌بند آزمایشی Naive Bayes
+- بررسی محلی ساختار URL بدون بازکردن لینک، با هشدار درباره فایل‌های اجرایی و پارامترهای هدایت
+- استخراج متن فارسی و انگلیسی از تصویر با Tesseract OCR
+- خواندن QR و تحلیل محتوای آن بدون بازکردن خودکار لینک
+- تاریخچه محلی بررسی‌ها با جزئیات دلایل، زمان مرتب‌شده و نگهداری حداکثر ۳۰۰ رکورد اخیر
+- بخش آموزش امنیت دیجیتال
+- رابط فارسی راست‌چین و تم تیره
 
-This project is a starting point for a Flutter application.
+## حریم خصوصی و محدودیت
+تحلیل پیام و لینک در خود برنامه انجام می‌شود و برای تحلیل به سرور اختصاصی امن‌یار ارسال نمی‌شود. تاریخچه روی دستگاه ذخیره می‌شود.
 
-A few resources to get you started if this is your first Flutter project:
+امتیاز ۰ تا ۱۰۰ یک شاخص ابتکاری مبتنی بر قواعد و الگوهای آزمایشی است، نه احتمال آماری کالیبره‌شده. تحلیل لینک در این نسخه ساختاری است و استعلام زنده دامنه انجام نمی‌دهد. نتیجه کم‌خطر، تضمین امنیت نیست.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+## اجرا و بررسی
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```bash
+flutter pub get
+flutter test
+flutter analyze
+flutter run
+```
+
+## ساخت APK
+
+```bash
+flutter build apk --release
+```
+
+یا از GitHub Actions و گردش‌کار `Build AmanYar APK` استفاده کنید. فایل خروجی در artifact با نام `AmanYar-APK` قرار می‌گیرد.
+
+## مستندات مسابقه
+- `docs/TECHNICAL_REPORT_FA.md` — گزارش فنی، معماری، حریم خصوصی و محدودیت‌ها
+- `docs/DEMO_SCRIPT_FA.md` — سناریوی دموی داوری و پاسخ پرسش‌های متداول
+- `docs/TEST_MATRIX_FA.md` — ماتریس آزمون و چک‌لیست کنترل کیفیت
+- `docs/ARCHITECTURE_FA.md` — نمودار معماری و مرزهای اعتماد
+- `docs/EVALUATION_GUIDE_FA.md` — روش ارزیابی و محدودیت مجموعه آزمون داخلی
+
+## ساختار آزمون
+- `test/analyzer_test.dart` — آزمون‌های واحد برای تحلیل پیامک و لینک
+- `test/widget_test.dart` — آزمون بارگذاری رابط برنامه
+- `test/evaluation_test.dart` — مجموعه داخلی ۲۴ نمونه‌ای و محاسبه معیارها
+
+**نکته ارزیابی:** تا پیش از اجرای مجموعه آزمون مستقل و برچسب‌خورده، نباید درصد دقت علمی برای موتور تحلیل اعلام شود.
 
 
-## اصلاحات این نسخه
-- حذف شماره‌گذاری ابتدای ورودی لینک (مانند `3. https://example.com`) پیش از تحلیل.
-- افزودن لوگوی امن‌یار به آیکون برنامه Android و نشان داخل رابط.
-- افزودن لوگوی وب و عنوان فارسی صفحه.
-- برای دریافت وابستگی‌ها، در پوشه پروژه `flutter pub get` اجرا شود.
-
-## نکته مهم درباره OCR
-در این نسخه، OCR با Google ML Kit و مدل Latin تنظیم شده است. این مدل برای متن فارسی مناسب نیست و ممکن است پیام‌های فارسی را ناقص یا اشتباه بخواند. همچنین OCR این پکیج در نسخه وب پشتیبانی نمی‌شود. پیش از ارائه نهایی، باید OCR فارسی به موتور سازگار با زبان فارسی تغییر کند و روی گوشی واقعی آزمایش شود.
+## نسخه فعلی
+نسخه پروژه `1.1.0+2` است. گردش‌کار GitHub ابتدا آزمون‌ها و تحلیل کد را اجرا می‌کند، سپس APK انتشار را می‌سازد و به‌صورت Artifact با نام `AmanYar-APK` منتشر می‌کند.
